@@ -90,6 +90,7 @@ if [[ "$APPLY" -eq 1 ]]; then
   fi
   GH_USER="$(gh api user --jq '.login')"
   echo "==> Authenticated to GitHub as: $GH_USER"
+  unset GIT_ASKPASS || true
   gh auth setup-git >/dev/null 2>&1 || true
   mkdir -p "$WORKDIR"
   {
@@ -135,7 +136,7 @@ ensure_fork_and_clone() {
 
   if [[ -z "$FORK_FULL" ]]; then
     echo "  -> Forking $upstream into $GH_USER..."
-    gh repo fork "$upstream" --clone=false --remote=false >/dev/null
+    gh repo fork "$upstream" --clone=false >/dev/null
     FORK_FULL="$GH_USER/$repo_name"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       if gh repo view "$FORK_FULL" >/dev/null 2>&1; then
@@ -197,7 +198,7 @@ if [[ "$ONLY_COMMENTS" -eq 0 ]]; then
     echo ""
     echo "[$id] Target: $repo (base: $base, branch: $branch)"
 
-    existing_url="$(gh pr list --repo "$repo" --head "$GH_USER:$branch" --state all --json url --jq '.[0].url // empty')"
+    existing_url="$(gh api "repos/$repo/pulls?state=all&head=$GH_USER:$branch" --jq '.[0].html_url // empty')"
     if [[ -n "$existing_url" ]]; then
       echo "  -> Already exists, skipping: $existing_url"
       echo "- \`$id\` ($repo): already exists -> $existing_url" >> "$RESULTS_FILE"
@@ -221,10 +222,10 @@ if [[ "$ONLY_COMMENTS" -eq 0 ]]; then
     fi
 
     echo "  -> Pushing $branch to $FORK_FULL..."
-    if ! git -C "$clone_dir" push -f fork "HEAD:refs/heads/$branch" >/dev/null 2>&1; then
+    if ! git -C "$clone_dir" -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -f fork "HEAD:refs/heads/$branch" >/dev/null 2>&1; then
       echo "  -> Shallow push rejected; deepening history slightly and retrying..."
       git -C "$clone_dir" fetch --depth=50 origin "$base" >/dev/null 2>&1 || true
-      git -C "$clone_dir" push -f fork "HEAD:refs/heads/$branch" >/dev/null
+      git -C "$clone_dir" -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -f fork "HEAD:refs/heads/$branch" >/dev/null
     fi
 
     echo "  -> Creating PR on $repo..."

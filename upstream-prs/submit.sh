@@ -136,9 +136,22 @@ ensure_fork_and_clone() {
 
   if [[ -z "$FORK_FULL" ]]; then
     echo "  -> Forking $upstream into $GH_USER..."
-    gh repo fork "$upstream" --clone=false >/dev/null
+    local attempt=1
+    while true; do
+      if gh repo fork "$upstream" --clone=false >/dev/null; then
+        break
+      fi
+      if [[ "$attempt" -ge 4 ]]; then
+        echo "ERROR: failed to fork $upstream after $attempt attempts" >&2
+        return 1
+      fi
+      local wait_s=$((attempt * 30))
+      echo "  -> Fork rate-limited; waiting ${wait_s}s before retry #$((attempt + 1))..."
+      sleep "$wait_s"
+      attempt=$((attempt + 1))
+    done
     FORK_FULL="$GH_USER/$repo_name"
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
       if gh repo view "$FORK_FULL" >/dev/null 2>&1; then
         break
       fi

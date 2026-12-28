@@ -1,0 +1,83 @@
+From 8f641763806db92ae45460bc47761390e5e5a47d Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:33:23 +0000
+Subject: [PATCH] kmod: add Linux 7.0+ AES key API guard and include
+ <linux/hex.h>
+
+1. `kmod/dpi_parse.c`: Linux 7.0+ replaced `struct crypto_aes_ctx` +
+   `aes_expandkey()` with `struct aes_enckey` + `aes_prepareenckey()` for
+   `aes_encrypt()`. Guard both paths with
+   `LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)` so Linux 6.18 builds
+   remain unchanged while Linux 7.0-7.4 compile cleanly.
+2. `kmod/dpi_proc.c`: include `<linux/hex.h>` explicitly for `mac_pton()`
+   on Linux 7.3+ (header present since Linux 6.12+).
+
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ kmod/dpi_parse.c | 13 +++++++++++++
+ kmod/dpi_proc.c  |  1 +
+ 2 files changed, 14 insertions(+)
+
+diff --git a/kmod/dpi_parse.c b/kmod/dpi_parse.c
+index dad9130..416b568 100644
+--- a/kmod/dpi_parse.c
++++ b/kmod/dpi_parse.c
+@@ -5,6 +5,7 @@
+ #include <linux/unaligned.h>
+ #include <linux/in.h>
+ #include <linux/in6.h>
++#include <linux/version.h>
+ #include <crypto/aes.h>
+ #include <crypto/sha2.h>
+ #include "rtl9617c-dpi.h"
+@@ -378,7 +379,11 @@ static size_t dpi_extract_quic_sni(const u8 *pkt, size_t len,
+ 	u8 init_sec[SHA256_DIGEST_SIZE];
+ 	u8 cli_sec[SHA256_DIGEST_SIZE];
+ 	u8 key[16], iv[12], hp[16], mask[16], ctr[16], ks[16];
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	struct aes_enckey aes_ctx;
++#else
+ 	struct crypto_aes_ctx aes_ctx;
++#endif
+ 	u32 pn = 0;
+ 
+ 	if (!work || work_cap < 128 || len < 64)
+@@ -431,7 +436,11 @@ static size_t dpi_extract_quic_sni(const u8 *pkt, size_t len,
+ 	dpi_hkdf_expand_label(cli_sec, is_v2 ? "quicv2 hp" : "quic hp", hp, 16);
+ 
+ 	/* Header Protection removal: AES-128-ECB(hp, sample @ pn_off + 4) */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	if (aes_prepareenckey(&aes_ctx, hp, 16) != 0)
++#else
+ 	if (aes_expandkey(&aes_ctx, hp, 16) != 0)
++#endif
+ 		return 0;
+ 	aes_encrypt(&aes_ctx, mask, pkt + pn_off + 4);
+ 
+@@ -450,7 +459,11 @@ static size_t dpi_extract_quic_sni(const u8 *pkt, size_t len,
+ 	dec_len = min_t(size_t, ct_len - 16, work_cap);
+ 
+ 	/* AES-128-GCM payload decryption via AES-128-CTR starting at counter = 2 */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	if (aes_prepareenckey(&aes_ctx, key, 16) != 0)
++#else
+ 	if (aes_expandkey(&aes_ctx, key, 16) != 0)
++#endif
+ 		return 0;
+ 	memcpy(ctr, iv, 12);
+ 	ctr[8]  ^= (u8)((pn >> 24) & 0xffU);
+diff --git a/kmod/dpi_proc.c b/kmod/dpi_proc.c
+index 9ac3a51..0f8b0da 100644
+--- a/kmod/dpi_proc.c
++++ b/kmod/dpi_proc.c
+@@ -7,6 +7,7 @@
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
+ #include <linux/etherdevice.h>
++#include <linux/hex.h>
+ #include <linux/inet.h>
+ #include <linux/jiffies.h>
+ #include <net/net_namespace.h>
+-- 
+2.56.1
+

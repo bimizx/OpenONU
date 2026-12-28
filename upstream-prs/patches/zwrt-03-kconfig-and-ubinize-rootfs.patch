@@ -1,0 +1,93 @@
+From 906874f0e6087472dcdd12a30a4b9d42005e0570 Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:16:17 +0000
+Subject: [PATCH] zte, zx279131: fix USES_SEPARATE_INITRAMFS Kconfig scoping
+ and ubinize-part path
+
+1. Re-opening global Kconfig symbols `USES_SEPARATE_INITRAMFS` and
+   `TARGET_ROOTFS_INITRAMFS_SEPARATE` inside `if TARGET_zte` /
+   `if TARGET_zx279131` attaches a target dependency to those global
+   symbols across the entire multi-target tree, preventing other targets
+   that select `USES_SEPARATE_INITRAMFS` from enabling
+   `TARGET_ROOTFS_INITRAMFS_SEPARATE`. Use target-scoped helper symbols
+   (`ZTE_USES_SEPARATE_INITRAMFS` / `ZX279131_USES_SEPARATE_INITRAMFS`)
+   that `select USES_SEPARATE_INITRAMFS` (which `config/Config-images.in`
+   already uses as the default for `TARGET_ROOTFS_INITRAMFS_SEPARATE`).
+2. In `Build/ubinize-rootfs-tar`, when `CONFIG_TARGET_PER_DEVICE_ROOTFS=y`
+   (multi-profile builds such as ZTE G7615), `$(IMAGE_ROOTFS)` contains an
+   `=` character (e.g. `root.squashfs+pkg=deadbeef`), causing
+   `scripts/ubinize-image.sh --part rootfs=<path>` to split on `=` and
+   fail. Stage `$(IMAGE_ROOTFS)` to `$@.rootfs.squashfs` via hardlink
+   (with `cp` fallback) and clean it up after building the sysupgrade tar.
+
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ target/linux/zte/image/Config.in      | 7 +++----
+ target/linux/zte/image/Makefile       | 5 +++--
+ target/linux/zx279131/image/Config.in | 7 +++----
+ 3 files changed, 9 insertions(+), 10 deletions(-)
+
+diff --git a/target/linux/zte/image/Config.in b/target/linux/zte/image/Config.in
+index 21d2fd0..0684145 100644
+--- a/target/linux/zte/image/Config.in
++++ b/target/linux/zte/image/Config.in
+@@ -7,11 +7,10 @@ config ZTE_SEPARATE_INITRAMFS
+ 	bool
+ 	default y if !TARGET_MULTI_PROFILE && (DEFAULT_ubi-utils || DEFAULT_kmod-zte-npu-pon)
+ 
+-config USES_SEPARATE_INITRAMFS
++config ZTE_USES_SEPARATE_INITRAMFS
++	bool
+ 	default y if ZTE_SEPARATE_INITRAMFS || TARGET_MULTI_PROFILE
+-
+-config TARGET_ROOTFS_INITRAMFS_SEPARATE
+-	default y if ZTE_SEPARATE_INITRAMFS
++	select USES_SEPARATE_INITRAMFS
+ 
+ config KERNEL_DEVTMPFS
+ 	default y
+diff --git a/target/linux/zte/image/Makefile b/target/linux/zte/image/Makefile
+index 16ac1fe..5edda01 100644
+--- a/target/linux/zte/image/Makefile
++++ b/target/linux/zte/image/Makefile
+@@ -77,15 +77,16 @@ endef
+ # such as Syzygy prod-single-104 on ZX279132 ONUs. Directly flashable in both
+ # Syzygy Web Recovery (`/flash-combo`) and OpenWrt `sysupgrade`.
+ define Build/ubinize-rootfs-tar
++	ln -f "$(IMAGE_ROOTFS)" "$@.rootfs.squashfs" 2>/dev/null || cp -f "$(IMAGE_ROOTFS)" "$@.rootfs.squashfs"
+ 	sh $(TOPDIR)/scripts/ubinize-image.sh \
+-		--part rootfs="$(IMAGE_ROOTFS)" \
++		--part rootfs="$@.rootfs.squashfs" \
+ 		"$@.rootfs.ubi" \
+ 		-p $(BLOCKSIZE:%k=%KiB) -m $(PAGESIZE) \
+ 		$(if $(SUBPAGESIZE),-s $(SUBPAGESIZE)) \
+ 		$(if $(VID_HDR_OFFSET),-O $(VID_HDR_OFFSET)) \
+ 		$(UBINIZE_OPTS)
+ 	$(call Build/sysupgrade-tar,rootfs=$@.rootfs.ubi)
+-	rm -f "$@.rootfs.ubi"
++	rm -f "$@.rootfs.ubi" "$@.rootfs.squashfs"
+ endef
+ 
+ define Device/Default
+diff --git a/target/linux/zx279131/image/Config.in b/target/linux/zx279131/image/Config.in
+index 6dabcfc..7b94599 100644
+--- a/target/linux/zx279131/image/Config.in
++++ b/target/linux/zx279131/image/Config.in
+@@ -4,11 +4,10 @@ config ZX279131_SEPARATE_INITRAMFS
+ 	bool
+ 	default y if !TARGET_MULTI_PROFILE && (DEFAULT_ubi-utils || DEFAULT_kmod-zx279131-pon)
+ 
+-config USES_SEPARATE_INITRAMFS
++config ZX279131_USES_SEPARATE_INITRAMFS
++	bool
+ 	default y if ZX279131_SEPARATE_INITRAMFS || TARGET_MULTI_PROFILE
+-
+-config TARGET_ROOTFS_INITRAMFS_SEPARATE
+-	default y if ZX279131_SEPARATE_INITRAMFS
++	select USES_SEPARATE_INITRAMFS
+ 
+ config KERNEL_DEVTMPFS
+ 	default y
+-- 
+2.56.1
+

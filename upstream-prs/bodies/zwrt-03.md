@@ -1,0 +1,6 @@
+## Summary
+
+Fixes two build-system issues in `target/linux/zte` and `target/linux/zx279131`:
+
+1. **Global Kconfig symbol pollution (`target/linux/{zte,zx279131}/image/Config.in`)**: Re-opening the global symbols `USES_SEPARATE_INITRAMFS` and `TARGET_ROOTFS_INITRAMFS_SEPARATE` inside `if TARGET_zte` / `if TARGET_zx279131` attaches a target dependency onto those global symbols across multi-target trees, preventing other targets selecting `USES_SEPARATE_INITRAMFS` from enabling `TARGET_ROOTFS_INITRAMFS_SEPARATE`. Use target-scoped helper symbols (`ZTE_USES_SEPARATE_INITRAMFS` / `ZX279131_USES_SEPARATE_INITRAMFS`) that `select USES_SEPARATE_INITRAMFS` (which `config/Config-images.in` already uses as the default condition for `TARGET_ROOTFS_INITRAMFS_SEPARATE`).
+2. **Per-device rootfs `=` splitting in `Build/ubinize-rootfs-tar` (`target/linux/zte/image/Makefile`)**: When `CONFIG_TARGET_PER_DEVICE_ROOTFS=y` (multi-profile builds such as ZTE G7615), `$(IMAGE_ROOTFS)` contains an `=` character (e.g. `root.squashfs+pkg=deadbeef`), causing `scripts/ubinize-image.sh --part rootfs=<path>` to split on `=` and fail. Stage `$(IMAGE_ROOTFS)` to `$@.rootfs.squashfs` via hardlink (with `cp -f` fallback) and clean it up after building the sysupgrade tar.

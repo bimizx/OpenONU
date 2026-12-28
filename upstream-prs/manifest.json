@@ -1,0 +1,200 @@
+{
+  "prs": [
+    {
+      "id": "zwrt-01",
+      "category": "Cat1-Bugfix",
+      "repo": "fxfall/ZWRT",
+      "base": "next",
+      "branch": "openonu/pcie-zx279133-dual-hif",
+      "title": "zte: pcie-zx279133: fix ZX279133 dual-HIF MT7916 link drop and D3cold regression",
+      "patch": "patches/zwrt-01-pcie-zx279133-dual-hif.patch",
+      "body_file": "bodies/zwrt-01.md"
+    },
+    {
+      "id": "zwrt-02",
+      "category": "Cat1-Bugfix",
+      "repo": "fxfall/ZWRT",
+      "base": "next",
+      "branch": "openonu/huawei-ma5800-omci",
+      "title": "zte-pon-tools: fix Huawei MA5800 ME 332 auto HMAC, A.3.18 ANI-G Test, and ME 350/373",
+      "patch": "patches/zwrt-02-huawei-ma5800-omci.patch",
+      "body_file": "bodies/zwrt-02.md"
+    },
+    {
+      "id": "zwrt-03",
+      "category": "Cat1-BuildFix",
+      "repo": "fxfall/ZWRT",
+      "base": "next",
+      "branch": "openonu/kconfig-and-ubinize-rootfs",
+      "title": "zte, zx279131: fix USES_SEPARATE_INITRAMFS Kconfig scoping and ubinize-part path",
+      "patch": "patches/zwrt-03-kconfig-and-ubinize-rootfs.patch",
+      "body_file": "bodies/zwrt-03.md"
+    },
+    {
+      "id": "ponwrt-01",
+      "category": "Cat1-FeatureFix",
+      "repo": "pbs05/ponwrt",
+      "base": "master",
+      "branch": "openonu/an7583-sram-and-native-l2b",
+      "title": "airoha: enable AN7583 SRAM congestion thresholds and native L2B bridge/PPPoE PPE offload",
+      "patch": "patches/ponwrt-01-an7583-sram-and-native-l2b.patch",
+      "body_file": "bodies/ponwrt-01.md"
+    },
+    {
+      "id": "ponwrt-02",
+      "category": "Cat1-Bugfix",
+      "repo": "pbs05/ponwrt",
+      "base": "master",
+      "branch": "openonu/an7581-gsw-phy-polling",
+      "title": "airoha: disable AN7581 internal GSW PHY interrupts and use phylib polling",
+      "patch": "patches/ponwrt-02-an7581-gsw-phy-polling.patch",
+      "body_file": "bodies/ponwrt-02.md"
+    },
+    {
+      "id": "ponwrt-03",
+      "category": "Cat1-Bugfix",
+      "repo": "pbs05/ponwrt",
+      "base": "master",
+      "branch": "openonu/fw4-bridge-hw-offload-only",
+      "title": "firewall4: emit bridge flowtable only for verified HW offload",
+      "patch": "patches/ponwrt-03-fw4-bridge-hw-offload-only.patch",
+      "body_file": "bodies/ponwrt-03.md"
+    },
+    {
+      "id": "pon-drivers-01",
+      "category": "Cat1-Feature",
+      "repo": "pbs05/openwrt-pon-drivers",
+      "base": "main",
+      "branch": "openonu/multicast-gem-rx-gate",
+      "title": "airoha-xpon: add hitless hardware multicast GEM RX gate (auto/on/off)",
+      "patch": "patches/pon-drivers-01-multicast-gem-rx-gate.patch",
+      "body_file": "bodies/pon-drivers-01.md"
+    },
+    {
+      "id": "pon-drivers-02",
+      "category": "Cat1-Bugfix",
+      "repo": "pbs05/openwrt-pon-drivers",
+      "base": "main",
+      "branch": "openonu/xgpon-o5-ploam-sync",
+      "title": "airoha-xpon: carry active PIK index in PLOAMu, wait TX_SYNC_READY in O4->O5, and ACK O5 Profile",
+      "patch": "patches/pon-drivers-02-xgpon-o5-ploam-sync.patch",
+      "body_file": "bodies/pon-drivers-02.md"
+    },
+    {
+      "id": "pon-userspace-01",
+      "category": "Cat1-FeatureFix",
+      "repo": "pbs05/openwrt-pon-userspace",
+      "base": "main",
+      "branch": "openonu/anig-sff8472-and-vid-any",
+      "title": "airoha-pon-daemons: wire live SFF-8472 optical telemetry into ANI-G and add multi-GEM VID_ANY fallback",
+      "patch": "patches/pon-userspace-01-anig-sff8472-and-vid-any.patch",
+      "body_file": "bodies/pon-userspace-01.md"
+    },
+    {
+      "id": "rtl9617c-openwrt-01",
+      "category": "Cat1+2-FixAnd7x",
+      "repo": "lyq1996/rtl9617c-openwrt",
+      "base": "refactor",
+      "branch": "openonu/taurus-pcie-msi-and-otp-barrier",
+      "title": "taurus: fix Linux 7.0+ PCIe MSI target, 7.4 msi_irq_domain, and OTP SMC barrier",
+      "patch": "patches/rtl9617c-openwrt-01-pcie-msi-and-otp-barrier.patch",
+      "body_file": "bodies/rtl9617c-openwrt-01.md"
+    },
+    {
+      "id": "rtl9617c-immortalwrt-01",
+      "category": "Cat1+2-FixAnd7x",
+      "repo": "crysister/rtl9617c-immortalwrt",
+      "base": "master",
+      "branch": "openonu/taurus-pcie-msi-and-otp-barrier",
+      "title": "taurus: fix Linux 7.0+ PCIe MSI target, 7.4 msi_irq_domain, and OTP SMC barrier",
+      "patch": "patches/rtl9617c-immortalwrt-01-pcie-msi-and-otp-barrier.patch",
+      "body_file": "bodies/rtl9617c-immortalwrt-01.md"
+    },
+    {
+      "id": "rtl9617c-pe-01",
+      "category": "Cat2-Linux7Compat",
+      "repo": "crysister/rtl9617c-pe-offload",
+      "base": "main",
+      "branch": "openonu/linux-7.3-hex-header",
+      "title": "kmod: include <linux/hex.h> for hex2bin() and mac_pton() on Linux 7.3+",
+      "patch": "patches/rtl9617c-pe-01-include-linux-hex.patch",
+      "body_file": "bodies/rtl9617c-pe-01.md"
+    },
+    {
+      "id": "rtl9617c-qos-v2-01",
+      "category": "Cat2-Linux7Compat",
+      "repo": "crysister/luci-app-rtl9617c-qos-v2",
+      "base": "main",
+      "branch": "openonu/linux-7-compat",
+      "title": "kmod: add Linux 7.0+ AES key API guard and include <linux/hex.h>",
+      "patch": "patches/rtl9617c-qos-v2-01-linux-7-compat.patch",
+      "body_file": "bodies/rtl9617c-qos-v2-01.md"
+    },
+    {
+      "id": "bcm685xx-immortalwrt-01",
+      "category": "Cat2-Linux7Compat",
+      "repo": "crysister/bcm685xx-immortalwrt",
+      "base": "master",
+      "branch": "openonu/bcm6856-linux-7-phy-fixup",
+      "title": "bcmbca: bcm6856_xrdp: guard YT8821 PHY fixup registration for Linux 7.0+",
+      "patch": "patches/bcm685xx-immortalwrt-01-linux-7-phy-fixup.patch",
+      "body_file": "bodies/bcm685xx-immortalwrt-01.md"
+    },
+    {
+      "id": "bcm685xx-packages-01",
+      "category": "Cat2-Linux7Compat",
+      "repo": "crysister/bcm685xx-packages",
+      "base": "main",
+      "branch": "openonu/linux-7-compat",
+      "title": "kmod: add Linux 7.0-7.4 API compatibility (AES enckey, cpufreq max_freq_req, linux/hex.h)",
+      "patch": "patches/bcm685xx-packages-01-linux-7-compat.patch",
+      "body_file": "bodies/bcm685xx-packages-01.md"
+    },
+    {
+      "id": "openwrt-01",
+      "category": "Cat1-OpenWrtMainline",
+      "repo": "openwrt/openwrt",
+      "base": "main",
+      "branch": "openonu/dsa-untag-pvid-flowtable",
+      "title": "kernel: netfilter: flowtable: fix DSA untag_vlan_aware_bridge_pvid bridge VLAN offload",
+      "patch": "patches/openwrt-01-dsa-untag-pvid-flowtable.patch",
+      "body_file": "bodies/openwrt-01.md"
+    },
+    {
+      "id": "openwrt-02",
+      "category": "Cat1-OpenWrtMainline",
+      "repo": "openwrt/openwrt",
+      "base": "main",
+      "branch": "openonu/xtx-c-series-spinand",
+      "title": "kernel: mtd: spinand: xtx: add XT26G01C/XT26G02C/XT26G04C support with 4-bit ECC decoder",
+      "patch": "patches/openwrt-02-xtx-c-series-spinand.patch",
+      "body_file": "bodies/openwrt-02.md"
+    },
+    {
+      "id": "openwrt-03",
+      "category": "Cat2-OpenWrtMainline",
+      "repo": "openwrt/openwrt",
+      "base": "main",
+      "branch": "openonu/kernel-uname-dot-zero",
+      "title": "build: kernel: normalize 2-segment LINUX_UNAME_VERSION for .0 releases",
+      "patch": "patches/openwrt-03-kernel-uname-dot-zero.patch",
+      "body_file": "bodies/openwrt-03.md"
+    }
+  ],
+  "comments": [
+    {
+      "id": "comment-openwrt-27866",
+      "repo": "openwrt/openwrt",
+      "pr_number": 27866,
+      "body_file": "comments/openwrt-27866.md",
+      "summary": "VSOL V2902A-S EN7572 BoB NVMEM calibration offset 0x260000 in art@6c80000"
+    },
+    {
+      "id": "comment-pon-userspace-21",
+      "repo": "pbs05/openwrt-pon-userspace",
+      "pr_number": 21,
+      "body_file": "comments/pon-userspace-21.md",
+      "summary": "Huawei MA5800 ME 332 Auto pre-OLT-G HMAC-SHA-256 note + ME 350/373 defaults"
+    }
+  ]
+}

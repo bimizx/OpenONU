@@ -1,0 +1,6 @@
+Great work on ME 332, ANI-G Test, PM MEs, and ONU-G Reboot! Sharing two real-world Huawei MA5800 interoperability findings we ran into while testing this exact flow on Airoha AN7581/AN7583:
+
+1. **ME 332 `Auto` negotiation before `OLT-G` (class 131) is written**: Huawei MA5800 initiates ME 332 Step 1 *before* sending `Set OLT-G`, so `olt_vendor_id` is still empty when Step 1 selects the crypto algorithm. If `Auto` checks `olt_vendor_id == "HWTC"` before preferring HMAC-SHA-256 (bit 2, `0x02`), MA5800 falls back to AES-CMAC-128 and rejects Step 1. Checking `ZTEG` first and otherwise selecting HMAC-SHA-256 whenever the OLT advertises bit 2 (`0x02`) matches ITU-T G.988 §9.13.11 strongest mutual algorithm selection and fixes MA5800 out of the box without affecting ZTE OLTs.
+2. **Live DDM in `ANI-G Test` + Huawei ME 350 Attr 7 default**: We opened a small non-overlapping PR adding live SFF-8472 optical telemetry parsing from `/sys/kernel/debug/airoha-xpon-<pon>/frontend` (`OpticalTelemetry` with `rx_dbm_002`, `tx_dbm_002`, `vcc_20mv`, `bias_2ua`, `temp_256`), which can replace the static fallback values in `ANI-G TEST_RESULT` once merged. Also, stock Huawei ONTs (HG8010H/HG8321R) default ME 350 Attr 7 (mask `0x0200`) to `0x01` (and some MA5800 profiles also query ME 373 Attr 14, mask `0x0004`).
+
+Hope this helps!

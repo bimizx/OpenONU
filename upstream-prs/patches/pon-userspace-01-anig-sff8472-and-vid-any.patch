@@ -1,0 +1,267 @@
+From 1d277b45ca3ecffd43e07fe33bb63ba65a1c3cd9 Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:31:06 +0000
+Subject: [PATCH] airoha-pon-daemons: wire live SFF-8472 optical telemetry into
+ ANI-G and add multi-GEM VID_ANY fallback
+
+Two focused OMCI improvements tested on Airoha AN7581/AN7583 ONUs:
+
+1. Live SFF-8472 optical telemetry in ANI-G (`omci/mib.rs`, `omci/mod.rs`,
+   `runtime.rs`): parse live `temperature_8472`, `voltage_8472`,
+   `tx_bias_8472`, `tx_power_8472`, and `rx_power_8472` from
+   `/sys/kernel/debug/airoha-xpon-<pon>/frontend` and convert RX/TX
+   optical power (0.1 uW -> ITU-T G.988 signed 0.002 dBm steps) on
+   `CLASS_ANI_G` Get requests so the OLT receives real optical power
+   readings rather than static defaults.
+2. Multi-GEM `VID_ANY` fallback (`omci/backend.rs`): when an OLT
+   provisions multiple distinct unicast GEMs with concrete VLAN rules and
+   no explicit `DATA_PATH_VLAN_ANY` entry, append a `DATA_PATH_VLAN_ANY`
+   fallback path pointing to the first unicast GEM so untagged /
+   native-L2B-bridged upstream frames have a valid hardware classifier
+   fallback after concrete VID lookup.
+
+Reported-by: hongjing898 <https://github.com/hongjing898>
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ airoha-pon-daemons/src/src/omci/backend.rs |  11 ++
+ airoha-pon-daemons/src/src/omci/mib.rs     | 114 +++++++++++++++++++++
+ airoha-pon-daemons/src/src/omci/mod.rs     |   7 ++
+ airoha-pon-daemons/src/src/runtime.rs      |  10 ++
+ 4 files changed, 142 insertions(+)
+
+diff --git a/airoha-pon-daemons/src/src/omci/backend.rs b/airoha-pon-daemons/src/src/omci/backend.rs
+index 9f79468..fe3ed48 100644
+--- a/airoha-pon-daemons/src/src/omci/backend.rs
++++ b/airoha-pon-daemons/src/src/omci/backend.rs
+@@ -164,6 +164,17 @@ impl DataPathBackend {
+                     return;
+                 }
+             }
++            if !desired
++                .iter()
++                .any(|path| !path.multicast && path.vlan_id == DATA_PATH_VLAN_ANY)
++            {
++                if let Some(first_unicast) = desired.iter().find(|path| !path.multicast).cloned() {
++                    let mut fallback = first_unicast;
++                    fallback.vlan_id = DATA_PATH_VLAN_ANY;
++                    fallback.pbit_mask = u8::MAX;
++                    desired.push(fallback);
++                }
++            }
+         }
+         let service_ready = desired.iter().any(|path| !path.multicast);
+ 
+diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src/omci/mib.rs
+index 43037fb..45ff61e 100644
+--- a/airoha-pon-daemons/src/src/omci/mib.rs
++++ b/airoha-pon-daemons/src/src/omci/mib.rs
+@@ -1,6 +1,8 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ 
+ use std::collections::{BTreeMap, BTreeSet};
++use std::fs;
++use std::path::PathBuf;
+ 
+ use super::config::{fixed_width, IdentityConfig};
+ use super::protocol::{
+@@ -236,6 +238,58 @@ pub struct Mib {
+     pending_master_session_key: Option<[u8; 16]>,
+     attribute_value_changes: Vec<AttributeValueChange>,
+     enhanced_security: bool,
++    frontend_debugfs_path: Option<PathBuf>,
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++struct OpticalTelemetry {
++    rx_dbm_002: Option<i16>,
++    tx_dbm_002: Option<i16>,
++    #[allow(dead_code)]
++    vcc_20mv: Option<u16>,
++    #[allow(dead_code)]
++    bias_2ua: Option<u16>,
++    #[allow(dead_code)]
++    temp_256: Option<u16>,
++}
++
++fn sff8472_power_to_dbm_002(raw_01uw: u16) -> Option<i16> {
++    if raw_01uw == 0 {
++        return None;
++    }
++    /* SFF-8472 power is in 0.1 uW -> dBm = 10*log10(raw * 1e-4) = 10*log10(raw) - 40.
++     * ITU-T G.988 ANI-G represents optical power in signed 0.002 dB steps (500 steps/dB). */
++    let dbm = 10.0 * (raw_01uw as f64).log10() - 40.0;
++    let steps = (dbm * 500.0).round();
++    Some(steps.clamp(i16::MIN as f64, i16::MAX as f64) as i16)
++}
++
++fn parse_frontend_telemetry(text: &str) -> OpticalTelemetry {
++    let mut telemetry = OpticalTelemetry::default();
++    for line in text.lines() {
++        let Some((key, val)) = line.split_once(':') else {
++            continue;
++        };
++        let key = key.trim();
++        let val = val.trim();
++        let parsed = if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {
++            u16::from_str_radix(hex, 16).ok()
++        } else {
++            val.parse::<u16>().ok()
++        };
++        let Some(raw) = parsed else {
++            continue;
++        };
++        match key {
++            "temperature_8472" => telemetry.temp_256 = Some(raw),
++            "voltage_8472" => telemetry.vcc_20mv = Some(raw.saturating_add(100) / 200),
++            "tx_bias_8472" => telemetry.bias_2ua = Some(raw),
++            "tx_power_8472" => telemetry.tx_dbm_002 = sff8472_power_to_dbm_002(raw),
++            "rx_power_8472" => telemetry.rx_dbm_002 = sff8472_power_to_dbm_002(raw),
++            _ => {}
++        }
++    }
++    telemetry
+ }
+ 
+ #[derive(Clone, Debug)]
+@@ -255,6 +309,43 @@ struct UploadRecord {
+ }
+ 
+ impl Mib {
++    pub fn set_frontend_debugfs_path(&mut self, path: PathBuf) {
++        self.frontend_debugfs_path = Some(path);
++    }
++
++    fn read_frontend_telemetry(&self) -> OpticalTelemetry {
++        let Some(path) = self.frontend_debugfs_path.as_ref() else {
++            return OpticalTelemetry::default();
++        };
++        let Ok(text) = fs::read_to_string(path) else {
++            return OpticalTelemetry::default();
++        };
++        parse_frontend_telemetry(&text)
++    }
++
++    fn refresh_ani_g_optical_attrs(&mut self) -> OpticalTelemetry {
++        let telemetry = self.read_frontend_telemetry();
++        if telemetry.rx_dbm_002.is_none() && telemetry.tx_dbm_002.is_none() {
++            return telemetry;
++        }
++        for (&(class_id, _), entity) in &mut self.entities {
++            if class_id != CLASS_ANI_G {
++                continue;
++            }
++            if let Some(rx_dbm_002) = telemetry.rx_dbm_002 {
++                if let Some(attr) = entity.attributes.get_mut(&10) {
++                    attr.value = rx_dbm_002.to_be_bytes().to_vec();
++                }
++            }
++            if let Some(tx_dbm_002) = telemetry.tx_dbm_002 {
++                if let Some(attr) = entity.attributes.get_mut(&14) {
++                    attr.value = tx_dbm_002.to_be_bytes().to_vec();
++                }
++            }
++        }
++        telemetry
++    }
++
+     pub fn from_identity(identity: &IdentityConfig) -> Self {
+         let onu_serial: [u8; 8] = identity
+             .onu_g_serial()
+@@ -272,6 +363,7 @@ impl Mib {
+             pending_master_session_key: None,
+             attribute_value_changes: Vec::new(),
+             enhanced_security: !identity.disable_enhanced_security,
++            frontend_debugfs_path: None,
+         };
+ 
+         let onu_data = ManagedEntity::default().read_write(1, vec![0]);
+@@ -739,6 +831,9 @@ impl Mib {
+     }
+ 
+     fn handle_get(&mut self, request: &Request<'_>) -> Response {
++        if request.class_id == CLASS_ANI_G {
++            let _ = self.refresh_ani_g_optical_attrs();
++        }
+         let Some(entity) = self.entities.get(&(request.class_id, request.entity_id)) else {
+             return self.entity_error(request);
+         };
+@@ -1674,6 +1769,7 @@ mod tests {
+             pending_master_session_key: None,
+             attribute_value_changes: Vec::new(),
+             enhanced_security: true,
++            frontend_debugfs_path: None,
+         }
+     }
+ 
+@@ -2220,4 +2316,22 @@ mod tests {
+             assert_eq!(entity.attributes[&4].value, vec![2]);
+         }
+     }
++
++    #[test]
++    fn parse_frontend_telemetry_decodes_sff8472_values() {
++        /* 29.44 degC (0x1d71), 3.30 V (33000 = 0x80e8), 13.99 mA (6995 = 0x1b53),
++         * +2.50 dBm TX (~17783 * 0.1 uW = 0x4577), -19.63 dBm RX (109 * 0.1 uW = 0x006d). */
++        let sample = "\
++temperature_8472: 0x1d71\n\
++voltage_8472: 0x80e8\n\
++tx_bias_8472: 0x1b53\n\
++tx_power_8472: 0x4577\n\
++rx_power_8472: 0x006d\n";
++        let telemetry = parse_frontend_telemetry(sample);
++        assert_eq!(telemetry.temp_256, Some(0x1d71));
++        assert_eq!(telemetry.vcc_20mv, Some(165));
++        assert_eq!(telemetry.bias_2ua, Some(0x1b53));
++        assert_eq!(telemetry.tx_dbm_002, Some(1250));
++        assert_eq!(telemetry.rx_dbm_002, Some(-9813));
++    }
+ }
+diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
+index c559550..e63edce 100644
+--- a/airoha-pon-daemons/src/src/omci/mod.rs
++++ b/airoha-pon-daemons/src/src/omci/mod.rs
+@@ -20,6 +20,8 @@ use std::collections::VecDeque;
+ use std::io;
+ use std::path::Path;
+ 
++use crate::runtime::parent_interface_name;
++
+ use self::backend::DataPathBackend;
+ use self::control::{start_server, StatusHub};
+ use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
+@@ -80,6 +82,11 @@ pub fn run_agent(
+         identity.serial_number = serial.to_vec();
+     }
+     let mut mib = Mib::from_identity(&identity);
++    let pon_name = parent_interface_name(interface).ok();
++    let pon_name = pon_name.as_deref().unwrap_or("pon0");
++    mib.set_frontend_debugfs_path(std::path::PathBuf::from(format!(
++        "/sys/kernel/debug/airoha-xpon-{pon_name}/frontend"
++    )));
+     let socket = PacketSocket::open(interface)?;
+     let status = StatusHub::new(interface, loid_configured);
+     let initial_provisioning = mib.provisioning_snapshot();
+diff --git a/airoha-pon-daemons/src/src/runtime.rs b/airoha-pon-daemons/src/src/runtime.rs
+index 26c6e5b..66668c8 100644
+--- a/airoha-pon-daemons/src/src/runtime.rs
++++ b/airoha-pon-daemons/src/src/runtime.rs
+@@ -11,6 +11,16 @@ pub fn parent_interface_mac(interface: &str) -> io::Result<[u8; 6]> {
+     parse_mac(&read_trimmed(path.join("address"))?)
+ }
+ 
++pub fn parent_interface_name(interface: &str) -> io::Result<String> {
++    let path = parent_interface_path(interface)?;
++    let name = path
++        .file_name()
++        .and_then(|value| value.to_str())
++        .ok_or_else(|| io::Error::other("parent interface name is not valid UTF-8"))?;
++
++    Ok(name.to_owned())
++}
++
+ pub fn parent_xpon_attribute(interface: &str, attribute: &str) -> io::Result<Option<PathBuf>> {
+     let path = parent_interface_path(interface)?
+         .join("xpon")
+-- 
+2.56.1
+

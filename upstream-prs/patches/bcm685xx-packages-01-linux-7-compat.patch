@@ -1,0 +1,225 @@
+From 7edec4eb3461f97d57f5c5cc01cb1f8a07a9902e Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:34:21 +0000
+Subject: [PATCH] kmod: add Linux 7.0-7.4 API compatibility (AES enckey,
+ cpufreq max_freq_req, linux/hex.h)
+
+Add version-guarded kernel compatibility for Linux 7.0 through 7.4 (with
+zero behavior change on Linux 6.18):
+
+1. `bcm6856-pon` (`bcm6856_pon_ngpon.c`): use `struct aes_enckey` +
+   `aes_prepareenckey()` when `LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`
+   across all three AES-128 sites (CMAC K2, CMAC-128, and XG-PON key
+   exchange).
+2. `bcm6856-sys` (`bcm6856_sys.c`): Linux 7.1+ embeds `struct freq_qos_request
+   max_freq_req` directly by value inside `struct cpufreq_policy` instead of
+   as a pointer. Extract `bcm6856_policy_user_max_khz()` guarded with
+   `LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)` using
+   `freq_qos_request_active(&policy->max_freq_req)` and `.pnode.prio`.
+3. `bcm6856-pon` (`bcm6856_pon_bob.c`, `bcm6856_pon_main.c`) and
+   `bcm6856-rnr-offload` (`bcm6856_natc.c`): include `<linux/hex.h>`
+   explicitly for `hex_to_bin()` and `mac_pton()` on Linux 7.3+ (header
+   present since Linux 6.12+).
+
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ bcm6856-pon/kmod/bcm6856_pon_bob.c      |  1 +
+ bcm6856-pon/kmod/bcm6856_pon_main.c     |  1 +
+ bcm6856-pon/kmod/bcm6856_pon_ngpon.c    | 31 ++++++++++++++++++++-
+ bcm6856-rnr-offload/kmod/bcm6856_natc.c |  1 +
+ bcm6856-sys/kmod/bcm6856_sys.c          | 36 ++++++++++++++-----------
+ 5 files changed, 53 insertions(+), 17 deletions(-)
+
+diff --git a/bcm6856-pon/kmod/bcm6856_pon_bob.c b/bcm6856-pon/kmod/bcm6856_pon_bob.c
+index 6548856..1767602 100644
+--- a/bcm6856-pon/kmod/bcm6856_pon_bob.c
++++ b/bcm6856-pon/kmod/bcm6856_pon_bob.c
+@@ -13,6 +13,7 @@
+ #include <linux/ctype.h>
+ #include <linux/delay.h>
+ #include <linux/errno.h>
++#include <linux/hex.h>
+ #include <linux/i2c.h>
+ #include <linux/jiffies.h>
+ #include <linux/log2.h>
+diff --git a/bcm6856-pon/kmod/bcm6856_pon_main.c b/bcm6856-pon/kmod/bcm6856_pon_main.c
+index b846c6f..35f4129 100644
+--- a/bcm6856-pon/kmod/bcm6856_pon_main.c
++++ b/bcm6856-pon/kmod/bcm6856_pon_main.c
+@@ -23,6 +23,7 @@
+ #include <linux/delay.h>
+ #include <linux/errno.h>
+ #include <linux/etherdevice.h>
++#include <linux/hex.h>
+ #include <linux/fs.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+diff --git a/bcm6856-pon/kmod/bcm6856_pon_ngpon.c b/bcm6856-pon/kmod/bcm6856_pon_ngpon.c
+index b258d7f..d3de2ce 100644
+--- a/bcm6856-pon/kmod/bcm6856_pon_ngpon.c
++++ b/bcm6856-pon/kmod/bcm6856_pon_ngpon.c
+@@ -26,6 +26,7 @@
+  *     PON_LASER_INH_LOOPBACK.
+  */
+ 
++#include <linux/version.h>
+ #include <crypto/aes.h>
+ #include <linux/bcm6856_xrdp_offload.h>
+ #include <linux/bitops.h>
+@@ -554,12 +555,20 @@ static void cmac_gf128_dbl(u8 out[16], const u8 in[16])
+  */
+ static int ngpon_compute_cmac_k2(const u8 key[16], u8 k2[16])
+ {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	struct aes_enckey ctx;
++#else
+ 	struct crypto_aes_ctx ctx;
++#endif
+ 	u8 zero[16] = { 0 };
+ 	u8 l[16], k1[16];
+ 	int ret;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	ret = aes_prepareenckey(&ctx, key, AES_KEYSIZE_128);
++#else
+ 	ret = aes_expandkey(&ctx, key, AES_KEYSIZE_128);
++#endif
+ 	if (ret)
+ 		return ret;
+ 
+@@ -577,14 +586,22 @@ static int ngpon_compute_cmac_k2(const u8 key[16], u8 k2[16])
+ static int ngpon_aes_cmac128(const u8 key[16], const u8 *msg, size_t len,
+ 			     u8 mac_out[16])
+ {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	struct aes_enckey ctx;
++#else
+ 	struct crypto_aes_ctx ctx;
++#endif
+ 	u8 zero[16] = { 0 };
+ 	u8 l[16], k1[16], k2[16], block[16], x[16] = { 0 };
+ 	size_t n_blocks, i, j, rem;
+ 	bool complete;
+ 	int ret;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++	ret = aes_prepareenckey(&ctx, key, AES_KEYSIZE_128);
++#else
+ 	ret = aes_expandkey(&ctx, key, AES_KEYSIZE_128);
++#endif
+ 	if (ret)
+ 		return ret;
+ 
+@@ -2159,8 +2176,13 @@ static void ngpon_handle_key_control(struct bcm6856_pon_dev *pon,
+ 	report[7] = 0U;
+ 
+ 	if (ctrl_flag == 0U) {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++		struct aes_enckey aes_ctx;
++#else
+ 		struct crypto_aes_ctx aes_ctx;
++#endif
+ 		u8 enc_key[16];
++		int aes_ret;
+ 
+ 		/* Generate new AES-128 key and load DS (+ US if enabled) */
+ 		get_random_bytes(g_xgpon_data_key[slot], 16);
+@@ -2172,7 +2194,14 @@ static void ngpon_handle_key_control(struct bcm6856_pon_dev *pon,
+ 			bcm6856_pon_ngpon_set_aes_key(pon, true, key_idx,
+ 						      g_xgpon_data_key[slot]);
+ 
+-		if (!aes_expandkey(&aes_ctx, pon->mac.kek, AES_KEYSIZE_128)) {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++		aes_ret = aes_prepareenckey(&aes_ctx, pon->mac.kek,
++					    AES_KEYSIZE_128);
++#else
++		aes_ret = aes_expandkey(&aes_ctx, pon->mac.kek,
++					AES_KEYSIZE_128);
++#endif
++		if (!aes_ret) {
+ 			aes_encrypt(&aes_ctx, enc_key, g_xgpon_data_key[slot]);
+ 			memzero_explicit(&aes_ctx, sizeof(aes_ctx));
+ 			memcpy(report + 8, enc_key, 16);
+diff --git a/bcm6856-rnr-offload/kmod/bcm6856_natc.c b/bcm6856-rnr-offload/kmod/bcm6856_natc.c
+index 46199c6..8750dec 100644
+--- a/bcm6856-rnr-offload/kmod/bcm6856_natc.c
++++ b/bcm6856-rnr-offload/kmod/bcm6856_natc.c
+@@ -22,6 +22,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/errno.h>
+ #include <linux/gfp.h>
++#include <linux/hex.h>
+ #include <linux/if_arp.h>
+ #include <linux/if_ether.h>
+ #include <linux/if_vlan.h>
+diff --git a/bcm6856-sys/kmod/bcm6856_sys.c b/bcm6856-sys/kmod/bcm6856_sys.c
+index 3448a7c..b86bd23 100644
+--- a/bcm6856-sys/kmod/bcm6856_sys.c
++++ b/bcm6856-sys/kmod/bcm6856_sys.c
+@@ -43,6 +43,7 @@
+ #include <linux/spinlock.h>
+ #include <linux/stop_machine.h>
+ #include <linux/sysfs.h>
++#include <linux/version.h>
+ #include <linux/workqueue.h>
+ #ifdef CONFIG_THERMAL
+ #include <linux/thermal.h>
+@@ -2053,6 +2054,23 @@ static struct cpufreq_frequency_table bcm6856_cpufreq_table[] = {
+ 	{ .frequency = CPUFREQ_TABLE_END },
+ };
+ 
++static u32 bcm6856_policy_user_max_khz(struct cpufreq_policy *policy)
++{
++	s32 prio;
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
++	if (!freq_qos_request_active(&policy->max_freq_req))
++		return policy->cpuinfo.max_freq;
++	prio = policy->max_freq_req.pnode.prio;
++#else
++	if (!policy->max_freq_req)
++		return policy->cpuinfo.max_freq;
++	prio = policy->max_freq_req->pnode.prio;
++#endif
++	return (prio == FREQ_QOS_MAX_DEFAULT_VALUE || prio <= 0) ?
++	       policy->cpuinfo.max_freq : (u32)prio;
++}
++
+ static void bcm6856_turbo_work_fn(struct work_struct *work)
+ {
+ 	struct bcm6856_sys_priv *priv = container_of(to_delayed_work(work),
+@@ -2103,14 +2121,7 @@ static void bcm6856_turbo_work_fn(struct work_struct *work)
+ 		is_dyn_gov = policy->governor &&
+ 			     (policy->governor->flags & CPUFREQ_GOV_DYNAMIC_SWITCHING);
+ 		boost_on = cpufreq_boost_enabled() && policy->boost_enabled;
+-		if (policy->max_freq_req) {
+-			s32 prio = policy->max_freq_req->pnode.prio;
+-
+-			user_max_khz = (prio == FREQ_QOS_MAX_DEFAULT_VALUE || prio <= 0) ?
+-				       policy->cpuinfo.max_freq : (u32)prio;
+-		} else {
+-			user_max_khz = policy->cpuinfo.max_freq;
+-		}
++		user_max_khz = bcm6856_policy_user_max_khz(policy);
+ 		up_read(&policy->rwsem);
+ 		cpufreq_cpu_put(policy);
+ 	}
+@@ -2466,14 +2477,7 @@ static ssize_t turbo_ctrl_show(struct kobject *kobj,
+ 		boost_on = cpufreq_boost_enabled() && policy->boost_enabled;
+ 		smin_mhz = policy->min / 1000U;
+ 		smax_mhz = policy->max / 1000U;
+-		if (policy->max_freq_req) {
+-			s32 prio = policy->max_freq_req->pnode.prio;
+-
+-			umax_mhz = (prio == FREQ_QOS_MAX_DEFAULT_VALUE || prio <= 0) ?
+-				   (policy->cpuinfo.max_freq / 1000U) : ((u32)prio / 1000U);
+-		} else {
+-			umax_mhz = policy->cpuinfo.max_freq / 1000U;
+-		}
++		umax_mhz = bcm6856_policy_user_max_khz(policy) / 1000U;
+ 		if (umax_mhz > policy->cpuinfo.max_freq / 1000U)
+ 			umax_mhz = policy->cpuinfo.max_freq / 1000U;
+ 		up_read(&policy->rwsem);
+-- 
+2.56.1
+

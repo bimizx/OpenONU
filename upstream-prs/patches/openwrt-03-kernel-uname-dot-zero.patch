@@ -1,0 +1,66 @@
+From 0d1a1a66d66c12ebf226d477f3a9322f0f77cb96 Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:36:55 +0000
+Subject: [PATCH] build: kernel: normalize 2-segment LINUX_UNAME_VERSION for .0
+ releases
+
+When building an initial `.0` kernel release (e.g. `LINUX_VERSION=7.0`
+or `7.4` with empty `LINUX_VERSION-X.Y`), `KERNEL_BASE` is a 2-segment
+string (`X.Y`), causing `LINUX_UNAME_VERSION` and `KERNELRELEASE` to be
+`X.Y` instead of `X.Y.0`. Userspace tools and eBPF loaders (such as Aya
+and libbpf consumers) expect a 3-segment `MAJOR.MINOR.PATCH` `uname -r`
+and fail to parse 2-segment release strings, falling back or aborting
+feature detection.
+
+Normalize 2-segment `LINUX_UNAME_VERSION` (`X.Y` -> `X.Y.0`), pass
+`KERNELRELEASE=$(LINUX_UNAME_VERSION)` so the built kernel matches
+`MODULES_SUBDIR` (`lib/modules/$(LINUX_UNAME_VERSION)`), and use
+`$(MODULES_SUBDIR)` in `Kernel/CollectDebug` (`include/kernel-build.mk`).
+Existing 3-segment releases (e.g. `6.18.68`) and `-rc` tags remain
+unaffected.
+
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ include/kernel-build.mk | 2 +-
+ include/kernel.mk       | 5 ++++-
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/include/kernel-build.mk b/include/kernel-build.mk
+index a7d83c8..f3ed564 100644
+--- a/include/kernel-build.mk
++++ b/include/kernel-build.mk
+@@ -63,7 +63,7 @@ ifdef CONFIG_COLLECT_KERNEL_DEBUG
+ 	mkdir -p $(KERNEL_BUILD_DIR)/debug/modules
+ 	$(CP) $(LINUX_DIR)/vmlinux $(KERNEL_BUILD_DIR)/debug/
+ 	-$(CP) \
+-		$(STAGING_DIR_ROOT)/lib/modules/$(LINUX_VERSION)/*.ko \
++		$(STAGING_DIR_ROOT)/$(MODULES_SUBDIR)/*.ko \
+ 		$(KERNEL_BUILD_DIR)/debug/modules/
+ 	$(FIND) $(KERNEL_BUILD_DIR)/debug -type f | $(XARGS) $(KERNEL_CROSS)strip --only-keep-debug
+ 	$(TAR) c -C $(KERNEL_BUILD_DIR) debug \
+diff --git a/include/kernel.mk b/include/kernel.mk
+index f8c23c3..f711d6f 100644
+--- a/include/kernel.mk
++++ b/include/kernel.mk
+@@ -50,6 +50,9 @@ else
+   LINUX_VERMAGIC:=$(if $(LINUX_VERMAGIC),$(LINUX_VERMAGIC),unknown)
+ 
+   LINUX_UNAME_VERSION:=$(KERNEL_BASE)
++  ifeq ($(words $(subst ., ,$(LINUX_UNAME_VERSION))),2)
++    LINUX_UNAME_VERSION:=$(LINUX_UNAME_VERSION).0
++  endif
+   ifneq ($(findstring -rc,$(LINUX_VERSION)),)
+     LINUX_UNAME_VERSION:=$(LINUX_UNAME_VERSION)-$(strip $(lastword $(subst -, ,$(LINUX_VERSION))))
+   endif
+@@ -131,7 +134,7 @@ KERNEL_NOSTDINC_FLAGS = \
+ 
+ ifeq ($(call qstrip,$(CONFIG_EXTERNAL_KERNEL_TREE))$(call qstrip,$(CONFIG_KERNEL_GIT_CLONE_URI)),)
+   KERNEL_MAKE_FLAGS += \
+-	KERNELRELEASE=$(LINUX_VERSION)
++	KERNELRELEASE=$(LINUX_UNAME_VERSION)
+ endif
+ 
+ ifdef CONFIG_KERNEL_RUST
+-- 
+2.56.1
+

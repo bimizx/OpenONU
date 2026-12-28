@@ -1,0 +1,91 @@
+From ad207ef2ab7f56ed29eaf82fc487ce752f96a8c5 Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:33:24 +0000
+Subject: [PATCH] bcmbca: bcm6856_xrdp: guard YT8821 PHY fixup registration for
+ Linux 7.0+
+
+Linux 7.0 changed `phy_register_fixup_for_uid()` to `void __init`
+(built-in only) and removed `phy_unregister_fixup_for_uid()`.
+
+Mark `bcm6856_yt8821_register_fixup()` `__init` (matching its sole caller
+`bcm6856_xrdp_mod_init()`), guard both fixup helpers with
+`LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)`, and annotate
+`bcm6856_yt8821_phy_fixup()` with `__maybe_unused` so both Linux 6.18
+and Linux 7.0-7.4 build cleanly (built-in or modular).
+
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ .../broadcom/bcm6856_xrdp/bcm6856_serdes.c        | 15 +++++++++++++--
+ .../ethernet/broadcom/bcm6856_xrdp/bcm6856_xrdp.h |  3 ++-
+ 2 files changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_serdes.c b/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_serdes.c
+index cae1fa1..feebf61 100644
+--- a/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_serdes.c
++++ b/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_serdes.c
+@@ -17,6 +17,7 @@
+ #include <linux/mdio.h>
+ #include <linux/module.h>
+ #include <linux/phy.h>
++#include <linux/version.h>
+ 
+ #include "bcm6856_xrdp.h"
+ 
+@@ -677,7 +678,7 @@ static int bcm6856_yt8821_apply_tuning_unlocked(struct phy_device *phydev)
+ 					 val & ~YT8821_SLEEP_SW_BIT);
+ }
+ 
+-static int bcm6856_yt8821_phy_fixup(struct phy_device *phydev)
++static int __maybe_unused bcm6856_yt8821_phy_fixup(struct phy_device *phydev)
+ {
+ 	int ret;
+ 
+@@ -840,13 +841,23 @@ int bcm6856_ext_phy_apply_board_tuning(struct phy_device *phydev)
+ 	return 0;
+ }
+ 
+-int bcm6856_yt8821_register_fixup(void)
++int __init bcm6856_yt8821_register_fixup(void)
+ {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
++#ifndef MODULE
++	phy_register_fixup_for_uid(BCM6856_YT8821_PHY_ID, 0xffffffffU,
++				   bcm6856_yt8821_phy_fixup);
++#endif
++	return 0;
++#else
+ 	return phy_register_fixup_for_uid(BCM6856_YT8821_PHY_ID, 0xffffffffU,
+ 					  bcm6856_yt8821_phy_fixup);
++#endif
+ }
+ 
+ void bcm6856_yt8821_unregister_fixup(void)
+ {
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0)
+ 	phy_unregister_fixup_for_uid(BCM6856_YT8821_PHY_ID, 0xffffffffU);
++#endif
+ }
+diff --git a/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_xrdp.h b/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_xrdp.h
+index b57fb6c..fea47f0 100644
+--- a/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_xrdp.h
++++ b/target/linux/bcmbca/files-6.18/drivers/net/ethernet/broadcom/bcm6856_xrdp/bcm6856_xrdp.h
+@@ -14,6 +14,7 @@
+ #include <linux/debugfs.h>
+ #include <linux/etherdevice.h>
+ #include <linux/hrtimer.h>
++#include <linux/init.h>
+ #include <linux/io.h>
+ #include <linux/kobject.h>
+ #include <linux/mdio.h>
+@@ -839,7 +840,7 @@ int bcm6856_sgmii_read(struct bcm6856_xrdp_priv *priv, u16 reg);
+ int bcm6856_sgmii_write(struct bcm6856_xrdp_priv *priv, u16 reg, u16 val);
+ int bcm6856_sgmii_init(struct bcm6856_xrdp_priv *priv);
+ int bcm6856_sgmii_set_speed(struct bcm6856_xrdp_priv *priv, int speed);
+-int bcm6856_yt8821_register_fixup(void);
++int __init bcm6856_yt8821_register_fixup(void);
+ void bcm6856_yt8821_unregister_fixup(void);
+ int bcm6856_yt8821_apply_board_tuning(struct phy_device *phydev);
+ int bcm6856_ext_phy_apply_board_tuning(struct phy_device *phydev);
+-- 
+2.56.1
+

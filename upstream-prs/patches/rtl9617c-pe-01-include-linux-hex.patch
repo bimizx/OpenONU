@@ -1,0 +1,31 @@
+From 647ec1f760042890209f590cfc9ab67e554e2dbe Mon Sep 17 00:00:00 2001
+From: OpenONU <openonu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:33:23 +0000
+Subject: [PATCH] kmod: include <linux/hex.h> for hex2bin() and mac_pton() on
+ Linux 7.3+
+
+Linux 7.3 stopped pulling `<linux/hex.h>` implicitly via other headers,
+causing build failures on `hex2bin()` and `mac_pton()`. Include
+`<linux/hex.h>` explicitly (present since Linux 6.12+, zero regression on
+Linux 6.18).
+
+Signed-off-by: OpenONU <openonu@users.noreply.github.com>
+---
+ kmod/rtl9617c-pe.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/kmod/rtl9617c-pe.c b/kmod/rtl9617c-pe.c
+index 94270ad..5013096 100644
+--- a/kmod/rtl9617c-pe.c
++++ b/kmod/rtl9617c-pe.c
+@@ -13,6 +13,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/etherdevice.h>
+ #include <linux/firmware.h>
++#include <linux/hex.h>
+ #include <linux/hrtimer.h>
+ #include <linux/if_ether.h>
+ #include <linux/inet.h>
+-- 
+2.56.1
+
